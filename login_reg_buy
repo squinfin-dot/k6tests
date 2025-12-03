@@ -1,0 +1,107 @@
+import http from "k6/http";
+import { check, sleep } from "k6";
+import { uuidv4 } from "https://jslib.k6.io/k6-utils/1.2.0/index.js";
+
+export const options = {
+  vus: 1,
+  iterations: 1,
+};
+
+const BASE = "http://webtours.load-test.ru:1080";
+
+export function setup() {
+  const username = "user_" + uuidv4();
+  const password = "pass123";
+
+  // 1) Регистрация пользователя
+  let reg = http.post(
+    `${BASE}/cgi-bin/register.pl`,
+    {
+      username,
+      password,
+      passwordConfirm: password,
+      firstName: username,
+      lastName: username,
+      address1: username,
+      address2: username,
+      register: "Continue",
+    }
+  );
+
+  check(reg, { "registration OK": (r) => r.status === 200 });
+
+  return { username, password };
+}
+
+export default function (data) {
+  const { username, password } = data;
+
+  // 2) Логин
+  let login = http.post(
+    `${BASE}/cgi-bin/login.pl`,
+    {
+      username,
+      password,
+      login: "Login",
+    }
+  );
+
+  check(login, { "login OK": (r) => r.status === 200 });
+
+  // 3) Flights
+  let flightsPage = http.get(`${BASE}/cgi-bin/welcome.pl?page=search`);
+  check(flightsPage, { "open flights OK": (r) => r.status === 200 });
+
+  // 4) Continue (поиск рейсов)
+  let search = http.post(
+    `${BASE}/cgi-bin/reservations.pl`,
+    {
+      advanceDiscount: "0",
+      depart: "Denver",
+      departDate: "12/12/2024",
+      arrive: "London",
+      returnDate: "12/20/2024",
+      numPassengers: "1",
+      seatPref: "None",
+      seatType: "Coach",
+      findFlights: "Continue",
+    }
+  );
+
+  check(search, { "search flights OK": (r) => r.status === 200 });
+
+  // 5) Continue (выбор одного рейса)
+  let choose = http.post(
+    `${BASE}/cgi-bin/reservations.pl`,
+    {
+      outboundFlight: "043;338;12/12/2024",
+      numPassengers: "1",
+      advanceDiscount: "0",
+      seatType: "Coach",
+      seatPref: "None",
+      reserveFlights: "Continue",
+    }
+  );
+
+  check(choose, { "choose flight OK": (r) => r.status === 200 });
+
+  // 6) Continue (подтверждение данных пассажира)
+  let payment = http.post(
+    `${BASE}/cgi-bin/reservations.pl`,
+    {
+      firstName: username,
+      lastName: username,
+      address1: "Test Address",
+      creditCard: "",
+      buyFlights: "Continue",
+    }
+  );
+
+  check(payment, { "payment OK": (r) => r.status === 200 });
+
+  sleep(1);
+
+  // 7) Book Another (новая бронь)
+  let bookAnother = http.get(`${BASE}/cgi-bin/reservations.pl?page=welcome`);
+  check(bookAnother, { "book another OK": (r) => r.status === 200 });
+}
